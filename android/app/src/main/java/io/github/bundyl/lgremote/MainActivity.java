@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void discover() {
-            pool.submit(() -> callJs("__found", discover().toString()));
+            pool.submit(() -> callJs("__found", MainActivity.this.discover().toString()));
         }
 
         @JavascriptInterface

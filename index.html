@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e0f12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>TV Remote</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #0e0f12; --panel: #17191e; --key: #23262d; --key-hi: #2e323b;
+    --line: #2c3038; --text: #eef0f3; --dim: #8b919c; --accent: #e6194b; --ok: #2ecc71; --warn: #f5a623;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom)); user-select: none; }
+  main { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  header { display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; letter-spacing: .2px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.wait { background: var(--warn); }
+  .status { font-size: 13px; color: var(--dim); }
+  button { font: inherit; color: var(--text); background: var(--key); border: 1px solid var(--line);
+    border-radius: 14px; padding: 0; cursor: pointer; touch-action: manipulation; }
+  button:active, button.held { background: var(--key-hi); transform: scale(.97); }
+  button:disabled { opacity: .4; }
+  .ghost { background: transparent; border-color: var(--line); padding: 7px 12px; font-size: 14px; border-radius: 10px; }
+  .row { display: grid; gap: 10px; }
+  .r3 { grid-template-columns: repeat(3, 1fr); }
+  .r4 { grid-template-columns: repeat(4, 1fr); }
+  .k { height: 54px; font-size: 15px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .k svg { width: 22px; height: 22px; }
+  .power { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .pad { position: relative; width: 100%; aspect-ratio: 1; max-width: 300px; margin: 4px auto; }
+  .pad button { position: absolute; display: flex; align-items: center; justify-content: center; }
+  .pad .up, .pad .down { left: 33%; width: 34%; height: 31%; }
+  .pad .left, .pad .right { top: 33%; height: 34%; width: 31%; }
+  .pad .up { top: 0; border-radius: 50% 50% 14px 14px / 40% 40% 14px 14px; }
+  .pad .down { bottom: 0; border-radius: 14px 14px 50% 50% / 14px 14px 40% 40%; }
+  .pad .left { left: 0; border-radius: 40% 14px 14px 40% / 50% 14px 14px 50%; }
+  .pad .right { right: 0; border-radius: 14px 40% 40% 14px / 14px 50% 50% 14px; }
+  .pad .ok { left: 34.5%; top: 34.5%; width: 31%; height: 31%; border-radius: 50%; font-weight: 700; background: #30343d; }
+  .pad svg { width: 30px; height: 30px; }
+  .rocker { display: grid; grid-template-rows: 1fr auto 1fr; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--key); }
+  .rocker button { border: 0; border-radius: 0; height: 52px; font-size: 22px; background: transparent; }
+  .rocker span { text-align: center; font-size: 12px; color: var(--dim); padding: 2px 0; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--panel); padding: 5px; border-radius: 12px; }
+  .tabs button { border: 0; background: transparent; height: 38px; font-size: 14px; border-radius: 9px; color: var(--dim); }
+  .tabs button.sel { background: var(--key-hi); color: var(--text); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+  .hidden { display: none !important; }
+  .touch { height: 300px; border-radius: 14px; background: repeating-linear-gradient(45deg, #1c1f25, #1c1f25 12px, #1a1d22 12px, #1a1d22 24px);
+    border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 14px; touch-action: none; text-align: center; padding: 20px; }
+  .list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; max-height: 360px; overflow: auto; }
+  .list button { height: 52px; font-size: 14px; padding: 0 10px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  input[type=text], input[inputmode] { width: 100%; font: inherit; color: var(--text); background: var(--key); border: 1px solid var(--line);
+    border-radius: 12px; padding: 13px 14px; outline: none; user-select: text; }
+  input:focus { border-color: #4a7cff; }
+  label { font-size: 13px; color: var(--dim); display: block; margin: 0 0 6px; }
+  .primary { background: #3b6cff; border-color: #3b6cff; height: 50px; width: 100%; font-weight: 600; }
+  .note { font-size: 13px; color: var(--dim); margin: 10px 0 0; }
+  .note b { color: var(--text); }
+  .warnbox { border-color: #5a4521; background: #211c12; }
+  .warnbox a { color: #ffcf6b; word-break: break-all; }
+  .colors button { height: 30px; }
+  .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: #2b2f37;
+    padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <span class="dot" id="dot"></span>
+    <h1 id="title">TV Remote</h1>
+    <button class="ghost" id="setupBtn">TV</button>
+  </header>
+
+  <!-- Setup -->
+  <section class="panel hidden" id="setup">
+    <label for="ip">TV IP address</label>
+    <input id="ip" inputmode="decimal" placeholder="192.168.1.23" autocomplete="off">
+    <p class="note">On the TV: <b>Settings → Network → Wi-Fi Connection → Advanced Wi-Fi Settings</b>. On your Samsung hotspot it is also listed under <b>Connected devices</b>. Your phone and the TV must be on the same Wi-Fi.</p>
+    <div style="height:10px"></div>
+    <button class="primary" id="connectBtn">Connect</button>
+    <div class="panel warnbox hidden" id="trust" style="margin-top:12px">
+      <div style="font-size:14px">Your browser has to trust the TV once:</div>
+      <ol style="font-size:14px;padding-left:20px;margin:8px 0">
+        <li>Open <a id="trustLink" target="_blank" rel="noopener"></a></li>
+        <li>Tap <b>Advanced</b> → <b>Proceed</b> (the page after that can be blank or an error, that's fine)</li>
+        <li>Come back here and tap Connect</li>
+      </ol>
+    </div>
+    <p class="note" id="pairNote">The first time, the TV asks you to allow this remote. Accept it with the joystick button under the TV.</p>
+  </section>
+
+  <!-- Remote -->
+  <section id="remote">
+    <div class="row r4">
+      <button class="k power" data-cmd="power" aria-label="Power off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/></svg>
+      </button>
+      <button class="k" data-btn="HOME" aria-label="Home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></svg>
+      </button>
+      <button class="k" data-btn="MENU">Settings</button>
+      <button class="k" data-tab="inputs">Input</button>
+    </div>
+
+    <div class="pad">
+      <button class="up" data-btn="UP" data-repeat aria-label="Up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg></button>
+      <button class="left" data-btn="LEFT" data-repeat aria-label="Left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button class="ok" data-btn="ENTER">OK</button>
+      <button class="right" data-btn="RIGHT" data-repeat aria-label="Right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button class="down" data-btn="DOWN" data-repeat aria-label="Down"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+
+    <div class="row r3" style="grid-template-columns: 1fr 1.2fr 1fr; align-items: stretch;">
+      <div class="rocker">
+        <button data-cmd="volUp" data-repeat aria-label="Volume up">+</button>
+        <span id="volLabel">VOL</span>
+        <button data-cmd="volDown" data-repeat aria-label="Volume down">−</button>
+      </div>
+      <div class="row" style="grid-template-rows: repeat(3, 1fr); gap: 8px;">
+        <button class="k" data-btn="BACK">Back</button>
+        <button class="k" data-cmd="mute" id="muteBtn">Mute</button>
+        <button class="k" data-btn="EXIT">Exit</button>
+      </div>
+      <div class="rocker">
+        <button data-cmd="chUp" data-repeat aria-label="Channel up">+</button>
+        <span>CH</span>
+        <button data-cmd="chDown" data-repeat aria-label="Channel down">−</button>
+      </div>
+    </div>
+
+    <div class="row r4" style="margin-top:10px">
+      <button class="k" data-cmd="rewind" aria-label="Rewind"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 6v12L3 12zm10 0v12l-8-6z"/></svg></button>
+      <button class="k" data-cmd="play" aria-label="Play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l12-7z"/></svg></button>
+      <button class="k" data-cmd="pause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
+      <button class="k" data-cmd="ff" aria-label="Fast forward"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 6v12l8-6zM3 6v12l8-6z"/></svg></button>
+    </div>
+  </section>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="touch">Touchpad</button>
+    <button data-tab="apps">Apps</button>
+    <button data-tab="inputs">Inputs</button>
+    <button data-tab="keys">Keys</button>
+  </nav>
+
+  <section class="panel hidden" id="tab-touch">
+    <div class="touch" id="touch">Drag to move the pointer · tap to click · two fingers to scroll</div>
+  </section>
+
+  <section class="panel hidden" id="tab-apps">
+    <div class="list" id="apps"><div class="status">Connect to load apps</div></div>
+  </section>
+
+  <section class="panel hidden" id="tab-inputs">
+    <div class="list" id="inputs"><div class="status">Connect to load inputs</div></div>
+  </section>
+
+  <section class="panel hidden" id="tab-keys">
+    <label for="typeBox">Type on the TV (search boxes, Wi-Fi passwords)</label>
+    <input type="text" id="typeBox" placeholder="Tap a text field on the TV first" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="row r3" style="margin-top:10px">
+      <button class="k" id="sendText">Send</button>
+      <button class="k" id="sendDel">⌫ Delete</button>
+      <button class="k" id="sendEnter">Enter</button>
+    </div>
+    <div class="row r3" style="margin-top:14px">
+      <button class="k" data-btn="1">1</button><button class="k" data-btn="2">2</button><button class="k" data-btn="3">3</button>
+      <button class="k" data-btn="4">4</button><button class="k" data-btn="5">5</button><button class="k" data-btn="6">6</button>
+      <button class="k" data-btn="7">7</button><button class="k" data-btn="8">8</button><button class="k" data-btn="9">9</button>
+      <button class="k" data-btn="INFO">Info</button><button class="k" data-btn="0">0</button><button class="k" data-btn="QMENU">Quick</button>
+    </div>
+    <div class="row r4 colors" style="margin-top:10px">
+      <button data-btn="RED" style="background:#c0392b"></button><button data-btn="GREEN" style="background:#27ae60"></button>
+      <button data-btn="YELLOW" style="background:#d4ac0d"></button><button data-btn="BLUE" style="background:#2e6fd8"></button>
+    </div>
+  </section>
+
+  <div class="status" id="status" style="text-align:center"></div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  // Pairing manifest used by LG's own remote apps (same one open-source webOS libraries send).
+  const SIGNED = {
+    created: "20140509", appId: "com.lge.test", vendorId: "com.lge",
+    localizedAppNames: { "": "LG Remote App", "ko-KR": "리모컨 앱", "zxx-XX": "ЛГ Rэмotэ AПП" },
+    localizedVendorNames: { "": "LG Electronics" },
+    permissions: ["TEST_SECURE","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","READ_INSTALLED_APPS","READ_LGE_SDX","READ_NOTIFICATIONS","SEARCH","WRITE_SETTINGS","WRITE_NOTIFICATION_ALERT","CONTROL_POWER","READ_CURRENT_CHANNEL","READ_RUNNING_APPS","READ_UPDATE_INFO","UPDATE_FROM_REMOTE_APP","READ_LGE_TV_INPUT_EVENTS","READ_TV_CURRENT_TIME"],
+    serial: "2f930e2d2cfe083771f68e4fe7bb07"
+  };
+  const PERMS = ["LAUNCH","LAUNCH_WEBAPP","APP_TO_APP","CLOSE","TEST_OPEN","TEST_PROTECTED","CONTROL_AUDIO","CONTROL_DISPLAY","CONTROL_INPUT_JOYSTICK","CONTROL_INPUT_MEDIA_RECORDING","CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_INPUT_TV","CONTROL_POWER","READ_APP_STATUS","READ_CURRENT_CHANNEL","READ_INPUT_DEVICE_LIST","READ_NETWORK_STATE","READ_RUNNING_APPS","READ_TV_CHANNEL_LIST","WRITE_NOTIFICATION_TOAST","READ_POWER_STATE","READ_COUNTRY_INFO","READ_SETTINGS","CONTROL_TV_SCREEN","CONTROL_TV_STANBY","CONTROL_FAVORITE_GROUP","CONTROL_USER_INFO","CHECK_BLUETOOTH_DEVICE","CONTROL_BLUETOOTH","CONTROL_TIMER_INFO","STB_INTERNAL_CONNECTION","CONTROL_RECORDING","READ_RECORDING_STATE","WRITE_RECORDING_LIST","READ_RECORDING_LIST","READ_RECORDING_SCHEDULE","WRITE_RECORDING_SCHEDULE","READ_STORAGE_DEVICE_LIST","READ_TV_PROGRAM_INFO","CONTROL_BOX_CHANNEL","READ_TV_ACR_AUTH_TOKEN","READ_TV_CONTENT_STATE","READ_TV_CURRENT_TIME","ADD_LAUNCHER_CHANNEL","SET_CHANNEL_SKIP","RELEASE_CHANNEL_SKIP","CONTROL_CHANNEL_BLOCK","DELETE_SELECT_CHANNEL","CONTROL_CHANNEL_GROUP","SCAN_TV_CHANNELS","CONTROL_TV_POWER","CONTROL_WOL"];
+  const SIG = "eyJhbGdvcml0aG0iOiJSU0EtU0hBMjU2Iiwia2V5SWQiOiJ0ZXN0LXNpZ25pbmctY2VydCIsInNpZ25hdHVyZVZlcnNpb24iOjF9.hrVRgjCwXVvE2OOSpDZ58hR+59aFNwYDyjQgKk3auukd7pcegmE2CzPCa0bJ0ZsRAcKkCTJrWo5iDzNhMBWRyaMOv5zWSrthlf7G128qvIlpMT0YNY+n/FaOHE73uLrS/g7swl3/qH/BGFG2Hu4RlL48eb3lLKqTt2xKHdCs6Cd4RMfJPYnzgvI4BNrFUKsjkcu+WD4OO2A27Pq1n50cMchmcaXadJhGrOqH5YmHdOCj5NSHzJYrsW0HPlpuAx/ECMeIZYDh6RMqaFM2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQojoa7NQnAtw==";
+
+  function pairing(signed, key) {
+    const manifest = signed
+      ? { manifestVersion: 1, appVersion: "1.1", signed: SIGNED, permissions: PERMS, signatures: [{ signatureVersion: 1, signature: SIG }] }
+      : { manifestVersion: 1, appVersion: "1.0", permissions: PERMS.concat(["CONTROL_INPUT_TEXT", "CONTROL_MOUSE_AND_KEYBOARD"]) };
+    const p = { forcePairing: false, pairingType: "PROMPT", manifest };
+    if (key) p["client-key"] = key;
+    return p;
+  }
+
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get ip() { return localStorage.getItem("lg.ip") || ""; },
+    set ip(v) { localStorage.setItem("lg.ip", v); },
+    key(ip) { return localStorage.getItem("lg.key." + ip) || ""; },
+    setKey(ip, k) { localStorage.setItem("lg.key." + ip, k); },
+  };
+
+  let ws = null, input = null, ready = false, nextId = 1, pending = {}, retry = 0, retryTimer = null, wanted = false;
+  let muted = false;
+
+  function setState(state, text) {
+    const dot = $("dot");
+    dot.className = "dot" + (state === "on" ? " on" : state === "wait" ? " wait" : "");
+    $("status").textContent = text || "";
+  }
+  function toast(msg) {
+    const t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+  function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
+
+  function urlsFor(ip) {
+    const list = ["wss://" + ip + ":3001"];
+    if (location.protocol !== "https:") list.push("ws://" + ip + ":3000");
+    return list;
+  }
+
+  function connect() {
+    const ip = store.ip;
+    if (!ip) { showSetup(true); return; }
+    wanted = true;
+    clearTimeout(retryTimer);
+    teardown();
+    $("title").textContent = "LG TV · " + ip;
+    setState("wait", "Connecting…");
+    tryUrls(ip, urlsFor(ip), 0);
+  }
+
+  function tryUrls(ip, urls, i) {
+    if (i >= urls.length) {
+      setState("off", "Can't reach the TV.");
+      $("trustLink").href = "https://" + ip + ":3001";
+      $("trustLink").textContent = "https://" + ip + ":3001";
+      $("trust").classList.remove("hidden");
+      showSetup(true);
+      scheduleRetry();
+      return;
+    }
+    let opened = false;
+    let sock;
+    try { sock = new WebSocket(urls[i]); } catch (e) { tryUrls(ip, urls, i + 1); return; }
+    const timer = setTimeout(() => { if (!opened) sock.close(); }, 4000);
+    sock.onopen = () => { opened = true; clearTimeout(timer); ws = sock; register(ip, true); };
+    sock.onmessage = (ev) => onMessage(ip, ev);
+    sock.onclose = () => {
+      clearTimeout(timer);
+      if (!opened) { tryUrls(ip, urls, i + 1); return; }
+      if (ws === sock) { ws = null; ready = false; input = null; setState("off", "Disconnected"); scheduleRetry(); }
+    };
+    sock.onerror = () => {};
+  }
+
+  function scheduleRetry() {
+    if (!wanted || document.hidden) return;
+    clearTimeout(retryTimer);
+    const delay = Math.min(15000, 1500 * Math.pow(1.6, retry++));
+    retryTimer = setTimeout(connect, delay);
+  }
+
+  function teardown() {
+    ready = false;
+    if (input) { try { input.close(); } catch (e) {} input = null; }
+    if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close(); } catch (e) {} }
+    for (const id in pending) pending[id].reject(new Error("closed"));
+    pending = {};
+  }
+
+  function rawSend(type, uri, payload) {
+    const id = type + "_" + (nextId++);
+    const msg = { type, id };
+    if (uri) msg.uri = uri;
+    if (payload !== undefined) msg.payload = payload;
+    ws.send(JSON.stringify(msg));
+    return id;
+  }
+
+  let registerId = null, signedTry = true;
+  function register(ip, signed) {
+    signedTry = signed;
+    registerId = rawSend("register", null, pairing(signed, store.key(ip)));
+  }
+
+  function onMessage(ip, ev) {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.id === registerId) {
+      if (m.type === "registered" && m.payload && m.payload["client-key"]) {
+        store.setKey(ip, m.payload["client-key"]);
+        onReady();
+      } else if (m.type === "error") {
+        const err = String(m.error || "");
+        if (signedTry && /blacklisted/i.test(err)) { register(ip, false); return; }
+        if (/cancel|denied|reject/i.test(err)) setState("off", "The TV said no. Tap Connect and accept on the TV.");
+        else setState("off", "Pairing failed: " + err);
+      } else if (m.type === "response" && m.payload && m.payload.pairingType === "PROMPT") {
+        setState("wait", "Accept the prompt on the TV (use the button under it)");
+      }
+      return;
+    }
+    const p = pending[m.id];
+    if (p) {
+      delete pending[m.id];
+      if (m.type === "error" || (m.payload && m.payload.returnValue === false)) p.reject(new Error(m.error || (m.payload && m.payload.errorText) || "failed"));
+      else p.resolve(m.payload || {});
+    }
+  }
+
+  function req(uri, payload) {
+    if (!ws || !ready) { toast("Not connected"); return Promise.reject(new Error("not connected")); }
+    return new Promise((resolve, reject) => {
+      const id = rawSend("request", uri, payload || {});
+      pending[id] = { resolve, reject };
+      setTimeout(() => { if (pending[id]) { delete pending[id]; reject(new Error("timeout")); } }, 6000);
+    });
+  }
+
+  function onReady() {
+    ready = true; retry = 0;
+    $("trust").classList.add("hidden");
+    showSetup(false);
+    setState("on", "");
+    openInput();
+    refreshAudio();
+    loadApps(); loadInputs();
+  }
+
+  function openInput() {
+    req("ssap://com.webos.service.networkinput/getPointerInputSocket").then((p) => {
+      if (!p.socketPath) return;
+      const s = new WebSocket(p.socketPath);
+      s.onopen = () => { input = s; };
+      s.onclose = () => { if (input === s) { input = null; if (ready) setTimeout(openInput, 1000); } };
+      s.onerror = () => {};
+    }).catch(() => {});
+  }
+
+  function sendInput(type, fields) {
+    if (!input || input.readyState !== 1) { if (ready) { openInput(); toast("Reconnecting buttons…"); } else toast("Not connected"); return; }
+    let msg = "type:" + type + "\n";
+    for (const k in (fields || {})) msg += k + ":" + fields[k] + "\n";
+    input.send(msg + "\n");
+  }
+  const button = (name) => sendInput("button", { name });
+
+  function refreshAudio() {
+    req("ssap://audio/getStatus").then((p) => {
+      muted = !!p.mute;
+      $("muteBtn").textContent = muted ? "Unmute" : "Mute";
+      if (typeof p.volume === "number" && p.volume >= 0) $("volLabel").textContent = "VOL " + p.volume;
+    }).catch(() => {});
+  }
+
+  const commands = {
+    power: () => { if (confirm("Turn the TV off? (A browser can't turn it back on.)")) req("ssap://system/turnOff").catch(() => {}); },
+    volUp: () => req("ssap://audio/volumeUp").then(refreshAudio).catch(() => {}),
+    volDown: () => req("ssap://audio/volumeDown").then(refreshAudio).catch(() => {}),
+    mute: () => req("ssap://audio/setMute", { mute: !muted }).then(refreshAudio).catch(() => {}),
+    chUp: () => req("ssap://tv/channelUp").catch(() => {}),
+    chDown: () => req("ssap://tv/channelDown").catch(() => {}),
+    play: () => req("ssap://media.controls/play").catch(() => {}),
+    pause: () => req("ssap://media.controls/pause").catch(() => {}),
+    rewind: () => req("ssap://media.controls/rewind").catch(() => {}),
+    ff: () => req("ssap://media.controls/fastForward").catch(() => {}),
+  };
+
+  function fire(el) {
+    buzz();
+    if (el.dataset.btn) button(el.dataset.btn);
+    else if (el.dataset.cmd && commands[el.dataset.cmd]) commands[el.dataset.cmd]();
+  }
+
+  // Press handling with hold-to-repeat.
+  document.querySelectorAll("[data-btn],[data-cmd]").forEach((el) => {
+    let t1 = null, t2 = null;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove("held"); };
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      fire(el);
+      if (el.hasAttribute("data-repeat")) {
+        el.classList.add("held");
+        t1 = setTimeout(() => { t2 = setInterval(() => fire(el), 140); }, 450);
+      }
+    });
+    ["pointerup", "pointerleave", "pointercancel", "lostpointercapture"].forEach((n) => el.addEventListener(n, stop));
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", stop);
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+  });
+
+  // Tabs
+  function showTab(name) {
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("sel", b.dataset.tab === name));
+    ["touch", "apps", "inputs", "keys"].forEach((n) => $("tab-" + n).classList.toggle("hidden", n !== name));
+    localStorage.setItem("lg.tab", name);
+    if (name === "inputs" && ready) loadInputs();
+  }
+  document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+    showTab(b.dataset.tab);
+    if (!b.closest("#tabs")) $("tab-" + b.dataset.tab).scrollIntoView({ behavior: "smooth", block: "center" });
+  }));
+  showTab(localStorage.getItem("lg.tab") || "touch");
+
+  function fillList(el, items, onPick) {
+    el.innerHTML = "";
+    if (!items.length) { el.innerHTML = '<div class="status">Nothing found</div>'; return; }
+    items.forEach((it) => {
+      const b = document.createElement("button");
+      b.textContent = it.label;
+      b.addEventListener("click", () => { buzz(); onPick(it); });
+      el.appendChild(b);
+    });
+  }
+  function loadApps() {
+    req("ssap://com.webos.applicationManager/listLaunchPoints").then((p) => {
+      const items = (p.launchPoints || []).map((a) => ({ label: a.title, id: a.id }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      fillList($("apps"), items, (a) => req("ssap://system.launcher/launch", { id: a.id }).then(() => toast("Opening " + a.label)).catch(() => toast("Couldn't open " + a.label)));
+    }).catch(() => { $("apps").innerHTML = '<div class="status">Couldn\'t load apps</div>'; });
+  }
+  function loadInputs() {
+    req("ssap://tv/getExternalInputList").then((p) => {
+      const items = (p.devices || []).map((d) => ({ label: d.label || d.id, id: d.id }));
+      fillList($("inputs"), items, (d) => req("ssap://tv/switchInput", { inputId: d.id }).then(() => toast(d.label)).catch(() => toast("Couldn't switch")));
+    }).catch(() => { $("inputs").innerHTML = '<div class="status">Couldn\'t load inputs</div>'; });
+  }
+
+  // Touchpad
+  (() => {
+    const pad = $("touch");
+    const pts = new Map();
+    let moved = 0, startT = 0, acc = { x: 0, y: 0 }, sacc = 0, raf = 0;
+    const flush = () => {
+      raf = 0;
+      const dx = Math.round(acc.x), dy = Math.round(acc.y);
+      if (dx || dy) { sendInput("move", { dx, dy, down: 0 }); acc.x -= dx; acc.y -= dy; }
+      const s = Math.round(sacc);
+      if (s) { sendInput("scroll", { dx: 0, dy: s }); sacc -= s; }
+    };
+    pad.addEventListener("pointerdown", (e) => {
+      pad.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) { moved = 0; startT = Date.now(); }
+    });
+    pad.addEventListener("pointermove", (e) => {
+      const prev = pts.get(e.pointerId); if (!prev) return;
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (pts.size >= 2) sacc += dy / pts.size * 0.6;
+      else { acc.x += dx * 1.6; acc.y += dy * 1.6; }
+      if (!raf) raf = requestAnimationFrame(flush);
+    });
+    const end = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size === 0 && moved < 8 && Date.now() - startT < 300) { buzz(); sendInput("click"); }
+    };
+    pad.addEventListener("pointerup", end);
+    pad.addEventListener("pointercancel", end);
+  })();
+
+  // Text entry
+  $("sendText").addEventListener("click", () => {
+    const v = $("typeBox").value; if (!v) return;
+    req("ssap://com.webos.service.ime/insertText", { text: v, replace: 0 }).then(() => { $("typeBox").value = ""; toast("Sent"); }).catch(() => toast("Open a text field on the TV first"));
+  });
+  $("sendDel").addEventListener("click", () => req("ssap://com.webos.service.ime/deleteCharacters", { count: 1 }).catch(() => {}));
+  $("sendEnter").addEventListener("click", () => req("ssap://com.webos.service.ime/sendEnterKey").catch(() => {}));
+  $("typeBox").addEventListener("keydown", (e) => { if (e.key === "Enter") $("sendText").click(); });
+
+  // Setup
+  function showSetup(open) { $("setup").classList.toggle("hidden", !open); }
+  $("setupBtn").addEventListener("click", () => { $("ip").value = store.ip; showSetup($("setup").classList.contains("hidden")); });
+  $("connectBtn").addEventListener("click", () => {
+    const ip = $("ip").value.trim().replace(/^\w+:\/\//, "").replace(/[:/].*$/, "");
+    if (!/^[\w.-]+$/.test(ip)) { toast("Enter the TV's IP address"); return; }
+    store.ip = ip; retry = 0; connect();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && wanted && !ready) { retry = 0; connect(); }
+  });
+
+  if (store.ip) { $("ip").value = store.ip; connect(); } else showSetup(true);
+})();
+</script>
+</body>
+</html>

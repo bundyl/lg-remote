@@ -83,6 +83,15 @@
 
   <!-- Setup -->
   <section class="panel hidden" id="setup">
+    <div class="hidden" id="discover">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        <label style="margin:0;flex:1">TVs on this Wi-Fi</label>
+        <button class="ghost" id="searchBtn">Search again</button>
+      </div>
+      <div class="list" id="found" style="grid-template-columns:1fr"><div class="status">Searching…</div></div>
+      <p class="note">Not listed? Make sure the TV is on and on the same Wi-Fi as this phone, or type its IP below.</p>
+      <div style="height:6px"></div>
+    </div>
     <label for="ip">TV IP address</label>
     <input id="ip" inputmode="decimal" placeholder="192.168.1.23" autocomplete="off">
     <p class="note">On the TV: <b>Settings → Network → Wi-Fi Connection → Advanced Wi-Fi Settings</b>. On your Samsung hotspot it is also listed under <b>Connected devices</b>. Your phone and the TV must be on the same Wi-Fi.</p>
@@ -97,6 +106,7 @@
       </ol>
     </div>
     <p class="note" id="pairNote">The first time, the TV asks you to allow this remote. Accept it with the joystick button under the TV.</p>
+    <p class="note" id="apkNote">On Android? <a href="https://github.com/bundyl/lg-remote/releases/latest/download/lg-remote.apk" style="color:#8fb0ff">Get the app</a>: it finds the TV by itself and can turn it on.</p>
   </section>
 
   <!-- Remote -->
@@ -212,6 +222,22 @@
   }
 
   const $ = (id) => document.getElementById(id);
+
+  // Inside the Android app, sockets go through the native side, which accepts the TV's own certificate.
+  const NATIVE = typeof window.Native === "object" && window.Native;
+  const NS = {}; let nsId = 0;
+  window.__ns = (id, ev, data) => {
+    const s = NS[id]; if (!s) return;
+    if (ev === "open") { s.readyState = 1; s.onopen && s.onopen(); }
+    else if (ev === "message") { s.onmessage && s.onmessage({ data }); }
+    else { s.readyState = 3; delete NS[id]; s.onclose && s.onclose({ reason: data }); }
+  };
+  class NativeSocket {
+    constructor(url) { this.id = "s" + (++nsId); this.readyState = 0; NS[this.id] = this; NATIVE.open(this.id, url); }
+    send(text) { if (this.readyState === 1) NATIVE.send(this.id, text); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; delete NS[this.id]; NATIVE.close(this.id); if (this.onclose) this.onclose({}); }
+  }
+  const Sock = NATIVE ? NativeSocket : WebSocket;
   const store = {
     get ip() { return localStorage.getItem("lg.ip") || ""; },
     set ip(v) { localStorage.setItem("lg.ip", v); },
@@ -219,7 +245,7 @@
     setKey(ip, k) { localStorage.setItem("lg.key." + ip, k); },
   };
 
-  let ws = null, input = null, ready = false, nextId = 1, pending = {}, retry = 0, retryTimer = null, wanted = false;
+  let ws = null, input = null, ready = false, nextId = 1, pending = {}, retry = 0, retryTimer = null, wanted = false, searched = false;
   let muted = false;
 
   function setState(state, text) {
@@ -252,17 +278,22 @@
 
   function tryUrls(ip, urls, i) {
     if (i >= urls.length) {
-      setState("off", "Can't reach the TV.");
-      $("trustLink").href = "https://" + ip + ":3001";
-      $("trustLink").textContent = "https://" + ip + ":3001";
-      $("trust").classList.remove("hidden");
-      showSetup(true);
+      if (NATIVE) {
+        setState("off", "Can't reach the TV. Is it on and on the same Wi-Fi? Power button tries to wake it.");
+        if (!searched) { searched = true; showSetup(true); search(); }
+      } else {
+        setState("off", "Can't reach the TV.");
+        $("trustLink").href = "https://" + ip + ":3001";
+        $("trustLink").textContent = "https://" + ip + ":3001";
+        $("trust").classList.remove("hidden");
+        showSetup(true);
+      }
       scheduleRetry();
       return;
     }
     let opened = false;
     let sock;
-    try { sock = new WebSocket(urls[i]); } catch (e) { tryUrls(ip, urls, i + 1); return; }
+    try { sock = new Sock(urls[i]); } catch (e) { tryUrls(ip, urls, i + 1); return; }
     const timer = setTimeout(() => { if (!opened) sock.close(); }, 4000);
     sock.onopen = () => { opened = true; clearTimeout(timer); ws = sock; register(ip, true); };
     sock.onmessage = (ev) => onMessage(ip, ev);
@@ -338,7 +369,12 @@
   }
 
   function onReady() {
-    ready = true; retry = 0;
+    ready = true; retry = 0; searched = false;
+    // Remember the TV's MAC so the app can wake it later (needs "Turn on via Wi-Fi" on the TV).
+    req("ssap://com.webos.service.connectionmanager/getinfo").then((p) => {
+      const mac = (p.wifiInfo && p.wifiInfo.macAddress) || (p.wiredInfo && p.wiredInfo.macAddress);
+      if (mac) localStorage.setItem("lg.mac." + store.ip, mac);
+    }).catch(() => {});
     $("trust").classList.add("hidden");
     showSetup(false);
     setState("on", "");
@@ -350,7 +386,7 @@
   function openInput() {
     req("ssap://com.webos.service.networkinput/getPointerInputSocket").then((p) => {
       if (!p.socketPath) return;
-      const s = new WebSocket(p.socketPath);
+      const s = new Sock(p.socketPath);
       s.onopen = () => { input = s; };
       s.onclose = () => { if (input === s) { input = null; if (ready) setTimeout(openInput, 1000); } };
       s.onerror = () => {};
@@ -374,7 +410,25 @@
   }
 
   const commands = {
-    power: () => { if (confirm("Turn the TV off? (A browser can't turn it back on.)")) req("ssap://system/turnOff").catch(() => {}); },
+    power: () => {
+      if (ready) {
+        const msg = NATIVE ? "Turn the TV off?" : "Turn the TV off? (A browser can't turn it back on.)";
+        if (confirm(msg)) req("ssap://system/turnOff").catch(() => {});
+        return;
+      }
+      const mac = localStorage.getItem("lg.mac." + store.ip);
+      if (NATIVE && mac) {
+        NATIVE.wol(mac);
+        toast("Waking the TV…");
+        setState("wait", "Waking the TV…");
+        setTimeout(() => { retry = 0; connect(); }, 4000);
+        setTimeout(() => { if (!ready) { retry = 0; connect(); } }, 9000);
+      } else if (NATIVE) {
+        toast("Connect once while the TV is on, then this button can wake it");
+      } else {
+        toast("Turn it on with the button under the TV");
+      }
+    },
     volUp: () => req("ssap://audio/volumeUp").then(refreshAudio).catch(() => {}),
     volDown: () => req("ssap://audio/volumeDown").then(refreshAudio).catch(() => {}),
     mute: () => req("ssap://audio/setMute", { mute: !muted }).then(refreshAudio).catch(() => {}),
@@ -494,18 +548,50 @@
 
   // Setup
   function showSetup(open) { $("setup").classList.toggle("hidden", !open); }
-  $("setupBtn").addEventListener("click", () => { $("ip").value = store.ip; showSetup($("setup").classList.contains("hidden")); });
+  function pick(ip) { store.ip = ip; $("ip").value = ip; retry = 0; connect(); }
+  $("setupBtn").addEventListener("click", () => {
+    $("ip").value = store.ip;
+    const opening = $("setup").classList.contains("hidden");
+    showSetup(opening);
+    if (opening && NATIVE) search();
+  });
   $("connectBtn").addEventListener("click", () => {
     const ip = $("ip").value.trim().replace(/^\w+:\/\//, "").replace(/[:/].*$/, "");
     if (!/^[\w.-]+$/.test(ip)) { toast("Enter the TV's IP address"); return; }
-    store.ip = ip; retry = 0; connect();
+    pick(ip);
   });
+
+  // TV discovery (Android app only)
+  let searching = false, autoPick = false;
+  function search() {
+    if (!NATIVE || searching) return;
+    searching = true;
+    $("searchBtn").disabled = true;
+    $("found").innerHTML = '<div class="status">Searching…</div>';
+    NATIVE.discover();
+  }
+  window.__found = (list) => {
+    searching = false;
+    $("searchBtn").disabled = false;
+    list = (list || []).sort((a, b) => (b.lg - a.lg) || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+    if (!list.length) { $("found").innerHTML = '<div class="status">No TVs found</div>'; return; }
+    fillList($("found"), list.map((t) => ({ label: t.name + " · " + t.ip + (t.ip === store.ip ? "  ✓" : ""), ip: t.ip })), (t) => pick(t.ip));
+    if (autoPick && list.length === 1) { autoPick = false; pick(list[0].ip); }
+  };
+  $("searchBtn").addEventListener("click", search);
+  window.__resume = () => { if (wanted && !ready) { retry = 0; connect(); } };
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && wanted && !ready) { retry = 0; connect(); }
   });
 
-  if (store.ip) { $("ip").value = store.ip; connect(); } else showSetup(true);
+  if (NATIVE) {
+    $("discover").classList.remove("hidden");
+    $("apkNote").classList.add("hidden");
+    $("trust").classList.add("hidden");
+  }
+  if (store.ip) { $("ip").value = store.ip; connect(); }
+  else { showSetup(true); if (NATIVE) { autoPick = true; search(); } }
 })();
 </script>
 </body>

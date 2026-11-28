@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- remote body -->
+    <path android:fillColor="#23262D" android:strokeColor="#3A3F49" android:strokeWidth="1.5"
+        android:pathData="M44,24 h20 a8,8 0 0 1 8,8 v44 a8,8 0 0 1 -8,8 h-20 a8,8 0 0 1 -8,-8 v-44 a8,8 0 0 1 8,-8 z" />
+    <!-- power -->
+    <path android:fillColor="#E6194B" android:pathData="M54,30 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <!-- d-pad ring + ok -->
+    <path android:fillColor="#30343D" android:strokeColor="#4A505B" android:strokeWidth="1"
+        android:pathData="M54,52 m-10,0 a10,10 0 1 0 20,0 a10,10 0 1 0 -20,0" />
+    <path android:fillColor="#EEF0F3" android:pathData="M54,52 m-4,0 a4,4 0 1 0 8,0 a4,4 0 1 0 -8,0" />
+    <path android:fillColor="#4A505B" android:pathData="M47,68 h14 a1.5,1.5 0 0 1 0,3 h-14 a1.5,1.5 0 0 1 0,-3 z" />
+    <path android:fillColor="#4A505B" android:pathData="M47,75 h14 a1.5,1.5 0 0 1 0,3 h-14 a1.5,1.5 0 0 1 0,-3 z" />
+</vector>
